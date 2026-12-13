@@ -13,18 +13,30 @@ on:
   # side, or a branch you want testers on before it merges. Run it from the
   # Actions tab and pick the branch.
   workflow_dispatch:
-
-# Shared with signing-setup.yml: only one run at a time may be creating or
-# revoking certificates on the account.
-concurrency:
-  group: apple-signing
-  cancel-in-progress: false
+    inputs:
+      external_testers:
+        description: Also send this build to the external TestFlight group
+        type: boolean
+        default: false
+      whats_new:
+        description: '"What to Test" for external testers (default: the commit subject)'
+        type: string
+        required: false
 
 jobs:
   deploy:
     name: Build & Upload to TestFlight
     runs-on: macos-26
     timeout-minutes: 45
+    # Shared with signing-setup.yml: only one run at a time may be creating or
+    # revoking certificates on the account. On this job rather than the whole
+    # workflow, so the next build doesn't queue behind `distribute` waiting on
+    # App Store Connect.
+    concurrency:
+      group: apple-signing
+      cancel-in-progress: false
+    outputs:
+      build-number: ${{ steps.build-number.outputs.value }}
     defaults:
       run:
         working-directory: PSPClassifieds
@@ -98,9 +110,11 @@ jobs:
           provisioning-profile: ${{ secrets.APPLE_PROVISIONING_PROFILE }}
 
       - name: Set build number
+        id: build-number
         run: |
           BUILD_NUMBER=$(date +%Y%m%d%H%M)
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> $GITHUB_ENV
+          echo "value=$BUILD_NUMBER" >> $GITHUB_OUTPUT
 
       - name: Archive
         run: |
@@ -155,3 +169,43 @@ jobs:
           echo "### TestFlight Build Uploaded" >> $GITHUB_STEP_SUMMARY
           echo "- **Build:** ${{ env.BUILD_NUMBER }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+
+  # External testers only see a build once it is in their group and has passed
+  # Beta App Review, so every build that should reach them is sent there here:
+  # wait for App Store Connect to finish processing it, set "What to Test",
+  # submit it for review and add it to the group. Pushes to main go out when the
+  # TESTFLIGHT_EXTERNAL_GROUP repository variable names the group; manual runs
+  # only when asked. On Linux, because it is mostly waiting.
+  distribute:
+    name: Send to external testers
+    needs: deploy
+    if: vars.TESTFLIGHT_EXTERNAL_GROUP != '' && (github.event_name == 'push' || inputs.external_testers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
+      TESTFLIGHT_EXTERNAL_GROUP: ${{ vars.TESTFLIGHT_EXTERNAL_GROUP }}
+      BUILD_NUMBER: ${{ needs.deploy.outputs.build-number }}
+      WHATS_NEW: ${{ inputs.whats_new }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Submit for Beta App Review and add to the group
+        run: |
+          if [ -z "$WHATS_NEW" ]; then WHATS_NEW=$(git log -1 --format=%s); fi
+          printf '%s\n' "$WHATS_NEW" > "$RUNNER_TEMP/whats-new.txt"
+          PSPClassifieds/Tools/testflight.py distribute \
+            --build "$BUILD_NUMBER" \
+            --whats-new-file "$RUNNER_TEMP/whats-new.txt" \
+            --timeout 50
+
+      - name: Post distribution info
+        if: success()
+        run: |
+          echo "### Sent to external testers" >> $GITHUB_STEP_SUMMARY
+          echo "- **Build:** $BUILD_NUMBER" >> $GITHUB_STEP_SUMMARY
+          echo "- **Group:** $TESTFLIGHT_EXTERNAL_GROUP" >> $GITHUB_STEP_SUMMARY
