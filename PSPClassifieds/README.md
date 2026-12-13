@@ -128,6 +128,7 @@ merge to main ──► testflight.yml ──► TestFlight (build number = UTC 
 |---|---|---|
 | `ci.yml` | PR touching `PSPClassifieds/**` | Build for simulator, no signing, then run the unit tests |
 | `testflight.yml` | Push to main touching `PSPClassifieds/**` | Archive, sign, upload to TestFlight, then send the build to the external testers (see [TestFlight testers](#testflight-testers)). Also runnable by hand from the Actions tab, on any branch |
+| `testflight-testers.yml` | Manual | Run `Tools/testflight.py` from the Actions tab: `invite`, `testers`, `setup` or `distribute` |
 | `signing-setup.yml` | Manual | Create, list or revoke the signing certificate and profile over the App Store Connect API |
 
 Notes on the details:
@@ -152,7 +153,7 @@ External testers only see a build once it's in their group **and** has passed Be
 
 ### One-time setup
 
-1. Create the group and see what App Store Connect still needs, with the API key in your environment (see the top of `Tools/testflight.py`):
+1. Create the group and see what App Store Connect still needs: run the **TestFlight Testers** workflow from the Actions tab with command `setup`. Or run it locally, with the API key in your environment (see the top of `Tools/testflight.py`):
    ```bash
    PSPClassifieds/Tools/testflight.py setup
    ```
@@ -165,17 +166,15 @@ The first build of each version (`MARKETING_VERSION`) gets a full Beta App Revie
 
 ### Letting someone in
 
-When a signup email arrives, do either of these:
+When a signup email arrives, use any of these:
 
-```bash
-PSPClassifieds/Tools/testflight.py invite someone@example.com --name "Jane Doe"
-```
+- **Actions → TestFlight Testers → Run workflow**: command `invite`, with their email and, optionally, their name.
+- On your machine: `PSPClassifieds/Tools/testflight.py invite someone@example.com --name "Jane Doe"`
+- **App Store Connect → TestFlight → Public Beta → Testers → + → Add New Testers**.
 
-- Or: **App Store Connect → TestFlight → Public Beta → Testers → + → Add New Testers**.
+The `testers` command, in the workflow or locally, lists who's in the group and how far each has got (invited, accepted, installed). Submissions also stay in Netlify under **Forms → psp-beta**.
 
-`testflight.py testers` lists who's in the group and how far each has got (invited, accepted, installed). Submissions also stay in Netlify under **Forms → psp-beta**.
-
-There is deliberately no "invite" workflow in Actions. This repository is public, so its Actions logs are too, and testers' email addresses should stay off GitHub.
+The workflow also runs `setup`, and `distribute` for a build number. This repository is public, so its Actions logs are too. The workflow masks the email and name you type, and with `TESTFLIGHT_REDACT=1` set the script prints testers' emails and names redacted (`j***@example.com`, `J. D.`).
 
 ## Required Secrets
 
