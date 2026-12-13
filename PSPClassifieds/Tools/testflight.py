@@ -60,6 +60,24 @@ def log(message: str) -> None:
     print(message, flush=True)
 
 
+# The TestFlight Testers workflow sets this: the repository is public, so its
+# Actions logs are too, and testers' emails and names stay out of them.
+REDACT = os.environ.get("TESTFLIGHT_REDACT") == "1"
+
+
+def show_email(email: str) -> str:
+    if not REDACT:
+        return email
+    local, _, domain = email.partition("@")
+    return f"{local[:1]}***@{domain}" if domain else "***"
+
+
+def show_name(name: str) -> str:
+    if not REDACT:
+        return name
+    return " ".join(f"{part[:1]}." for part in name.split())
+
+
 # --- lookups ---------------------------------------------------------------------
 
 
@@ -314,7 +332,7 @@ def command_invite(api: AppStoreConnect, args: argparse.Namespace) -> None:
     emails = [email.strip() for email in args.email]
     for email in emails:
         if "@" not in email or email.startswith("@") or email.endswith("@"):
-            raise Failure(f"{email!r} doesn't look like an email address")
+            raise Failure(f"{show_email(email)!r} doesn't look like an email address")
 
     app = find_app(api, args.bundle_id)
     group = require_external_group(find_group(api, app["id"], args.group), args.group)
@@ -329,7 +347,7 @@ def command_invite(api: AppStoreConnect, args: argparse.Namespace) -> None:
                 f"/v1/betaGroups/{group['id']}/relationships/betaTesters",
                 body={"data": [{"type": "betaTesters", "id": tester["id"]}]},
             )
-            log(f'{email} was already a tester; added them to "{args.group}".')
+            log(f'{show_email(email)} was already a tester; added them to "{args.group}".')
             continue
 
         attributes = {"email": email}
@@ -351,7 +369,7 @@ def command_invite(api: AppStoreConnect, args: argparse.Namespace) -> None:
                 }
             },
         )
-        log(f'Invited {email} to "{args.group}". TestFlight emails them the invite.')
+        log(f'Invited {show_email(email)} to "{args.group}". TestFlight emails them the invite.')
 
 
 def command_testers(api: AppStoreConnect, args: argparse.Namespace) -> None:
@@ -368,7 +386,7 @@ def command_testers(api: AppStoreConnect, args: argparse.Namespace) -> None:
         attributes = tester["attributes"]
         name = " ".join(filter(None, (attributes.get("firstName"), attributes.get("lastName"))))
         state = (attributes.get("state") or "?").lower().replace("_", " ")
-        log(f"  {attributes.get('email', '?'):<40} {state:<12} {name}")
+        log(f"  {show_email(attributes.get('email') or '?'):<40} {state:<12} {show_name(name)}")
 
 
 def main(argv: list[str]) -> int:
