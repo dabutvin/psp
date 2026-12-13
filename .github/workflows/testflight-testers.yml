@@ -1,0 +1,94 @@
+name: TestFlight Testers
+
+# Run PSPClassifieds/Tools/testflight.py from the Actions tab, with the same App
+# Store Connect API key the builds use: set up the external group, invite someone
+# who signed up at danbut.com/psp, list the group, or send a build to it.
+#
+# This repository is public, so its Actions logs are too. The email and name you
+# type are masked in the log, and the script prints testers' emails and names
+# redacted (j***@example.com, J. D.).
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: What to do
+        type: choice
+        options:
+          - invite
+          - testers
+          - setup
+          - distribute
+        default: invite
+      email:
+        description: "invite: their email (several, separated by spaces or commas)"
+        type: string
+        required: false
+      name:
+        description: "invite: their name, as given on the signup form (optional)"
+        type: string
+        required: false
+      build:
+        description: "distribute: the build number (CFBundleVersion) to send"
+        type: string
+        required: false
+      whats_new:
+        description: 'distribute: "What to Test" for testers (optional)'
+        type: string
+        required: false
+
+jobs:
+  run:
+    name: testflight.py ${{ inputs.command }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
+      TESTFLIGHT_EXTERNAL_GROUP: ${{ vars.TESTFLIGHT_EXTERNAL_GROUP || 'Public Beta' }}
+      TESTFLIGHT_REDACT: "1"
+      COMMAND: ${{ inputs.command }}
+      EMAILS: ${{ inputs.email }}
+      TESTER_NAME: ${{ inputs.name }}
+      BUILD: ${{ inputs.build }}
+      WHATS_NEW: ${{ inputs.whats_new }}
+
+    steps:
+      # First, before anything can print them.
+      - name: Mask the email and name
+        run: |
+          for email in $(echo "$EMAILS" | tr ',' ' '); do echo "::add-mask::$email"; done
+          if [ -n "$TESTER_NAME" ]; then
+            echo "::add-mask::$TESTER_NAME"
+            for part in $TESTER_NAME; do echo "::add-mask::$part"; done
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run
+        run: |
+          tool=PSPClassifieds/Tools/testflight.py
+          case "$COMMAND" in
+            invite)
+              read -ra emails <<< "$(echo "$EMAILS" | tr ',' ' ')"
+              if [ ${#emails[@]} -eq 0 ]; then echo "::error::invite needs an email"; exit 1; fi
+              if [ -n "$TESTER_NAME" ]; then
+                "$tool" invite "${emails[@]}" --name "$TESTER_NAME"
+              else
+                "$tool" invite "${emails[@]}"
+              fi
+              ;;
+            distribute)
+              if [ -z "$BUILD" ]; then echo "::error::distribute needs a build number"; exit 1; fi
+              if [ -n "$WHATS_NEW" ]; then
+                printf '%s\n' "$WHATS_NEW" > "$RUNNER_TEMP/whats-new.txt"
+                "$tool" distribute --build "$BUILD" --whats-new-file "$RUNNER_TEMP/whats-new.txt" --timeout 50
+              else
+                "$tool" distribute --build "$BUILD" --timeout 50
+              fi
+              ;;
+            setup|testers)
+              "$tool" "$COMMAND"
+              ;;
+          esac
