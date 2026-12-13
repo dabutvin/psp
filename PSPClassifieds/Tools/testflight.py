@@ -51,8 +51,8 @@ STATES_APPROVED = {"BETA_APPROVED", "READY_FOR_BETA_TESTING", "IN_BETA_TESTING"}
 TEST_INFORMATION_HINT = (
     "Beta App Review needs the app's Test Information filled in first: App Store "
     "Connect → TestFlight → Test Information (beta app description, feedback email, "
-    "privacy policy URL, and Beta App Review contact details plus a sign-in the "
-    "reviewer can use). Run `testflight.py setup` to see what is missing."
+    "and Beta App Review contact details plus a sign-in the reviewer can use). Run "
+    "`testflight.py setup` to see what is missing."
 )
 
 
@@ -162,7 +162,7 @@ def command_setup(api: AppStoreConnect, args: argparse.Namespace) -> None:
         "GET", f"/v1/apps/{app['id']}/betaAppLocalizations"
     ).get("data", [])
     if not localizations:
-        log("  ✗ Beta app description, feedback email, privacy policy URL: none set")
+        log("  ✗ Beta app description and feedback email: none set")
         problems += 1
     for localization in localizations:
         attributes = localization["attributes"]
@@ -170,7 +170,6 @@ def command_setup(api: AppStoreConnect, args: argparse.Namespace) -> None:
         for field, label in (
             ("description", "beta app description"),
             ("feedbackEmail", "feedback email"),
-            ("privacyPolicyUrl", "privacy policy URL"),
         ):
             value = attributes.get(field)
             problems += 0 if value else 1
@@ -192,8 +191,7 @@ def command_setup(api: AppStoreConnect, args: argparse.Namespace) -> None:
     if problems:
         log(
             "\nFill in the ✗ items in App Store Connect → TestFlight → Test Information. "
-            "The microsite's privacy page is https://danbut.com/psp/privacy/ and the "
-            "reviewer needs a Park Slope Parents login, because the app opens on one."
+            "The reviewer needs a Park Slope Parents login, because the app opens on one."
         )
     else:
         log("\nAll set: builds can be submitted for Beta App Review.")

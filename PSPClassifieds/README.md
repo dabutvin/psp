@@ -157,7 +157,7 @@ External testers only see a build once it's in their group **and** has passed Be
    PSPClassifieds/Tools/testflight.py setup
    ```
    This creates an external group called **Public Beta**, or uses the one already there, then lists any Test Information that's missing.
-2. In **App Store Connect → TestFlight → Test Information**, fill in what it flagged: beta app description, feedback email, privacy policy URL (`https://danbut.com/psp/privacy/`), the Beta App Review contact, and **sign-in information**. The app opens on a Park Slope Parents login, so the reviewer needs a working account. Without one, review rejects the build.
+2. In **App Store Connect → TestFlight → Test Information**, fill in what it flagged: beta app description, feedback email, the Beta App Review contact, and **sign-in information**. The app opens on a Park Slope Parents login, so the reviewer needs a working account. Without one, review rejects the build.
 3. Add the repository **variable** `TESTFLIGHT_EXTERNAL_GROUP` = `Public Beta` (Settings → Secrets and variables → Actions → Variables). From then on, `testflight.yml` sends every build it uploads from main to that group. A Linux job waits for processing, sets "What to Test" to the commit subject, submits the build for Beta App Review and adds it to the group. Delete the variable to stop.
 4. To send a build that's already uploaded, run the TestFlight workflow by hand with **Also send this build to the external TestFlight group** ticked. Or run `PSPClassifieds/Tools/testflight.py distribute --build <build number>`.
 
