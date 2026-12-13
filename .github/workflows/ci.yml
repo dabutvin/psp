@@ -36,7 +36,10 @@ jobs:
 
   ios-build-and-test:
     name: iOS — Build & Test
-    runs-on: macos-14
+    # The same runner and Xcode as testflight.yml, so CI builds with the toolchain
+    # that ships. GitHub retires runner images and the Xcodes and simulators on
+    # them, so both are picked when the job runs rather than pinned by version.
+    runs-on: macos-26
     defaults:
       run:
         working-directory: PSPClassifieds
@@ -44,13 +47,36 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.1.app/Contents/Developer
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE/Contents/Developer"; fi
+          xcodebuild -version
+
+      # The newest iOS runtime's first available iPhone.
+      - name: Pick a simulator
+        run: |
+          SIMULATOR=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          best = None
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              if ".iOS-" not in runtime:
+                  continue
+              version = tuple(int(part) for part in runtime.split(".iOS-")[1].split("-"))
+              for device in devices:
+                  if device["name"].startswith("iPhone") and (best is None or version > best[0]):
+                      best = (version, device["udid"], device["name"])
+          if best is None:
+              sys.exit("no available iPhone simulator")
+          print(best[1], file=sys.stdout)
+          print("Using", best[2], "on iOS", ".".join(map(str, best[0])), file=sys.stderr)
+          ')
+          echo "SIMULATOR_ID=$SIMULATOR" >> $GITHUB_ENV
 
       - name: Build and run tests
         run: |
           xcodebuild test \
             -project PSPClassifieds.xcodeproj \
             -scheme PSPClassifieds \
-            -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.1' \
+            -destination "id=$SIMULATOR_ID" \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO

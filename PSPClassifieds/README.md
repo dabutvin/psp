@@ -121,22 +121,61 @@ On first launch, the app will prompt you to log into your Park Slope Parents acc
 PR to main ──► ci.yml ──► build and run the unit tests on a simulator
      ▼
 merge to main ──► testflight.yml ──► TestFlight (build number = UTC timestamp)
+                                   └──► Beta App Review ──► external testers (when TESTFLIGHT_EXTERNAL_GROUP is set)
 ```
 
 | Workflow | Trigger | Action |
 |---|---|---|
 | `ci.yml` | PR touching `PSPClassifieds/**` | Build for simulator, no signing, then run the unit tests |
-| `testflight.yml` | Push to main touching `PSPClassifieds/**` | Archive, sign, upload to TestFlight. Also runnable by hand from the Actions tab, on any branch |
+| `testflight.yml` | Push to main touching `PSPClassifieds/**` | Archive, sign, upload to TestFlight, then send the build to the external testers (see [TestFlight testers](#testflight-testers)). Also runnable by hand from the Actions tab, on any branch |
 | `signing-setup.yml` | Manual | Create, list or revoke the signing certificate and profile over the App Store Connect API |
 
 Notes on the details:
 
 - **Signing.** Runners are wiped after every job, so `testflight.yml` imports a distribution certificate and App Store profile into a throwaway keychain (`.github/actions/setup-signing`) and archives with `CODE_SIGN_STYLE=Manual`. It deliberately does *not* pass `-allowProvisioningUpdates`: with an empty keychain that flag makes Xcode ask Apple for a **brand new certificate on every run** and abandon it, so after a handful of builds the account hits its certificate limit and every archive fails with "Your account has reached the maximum number of certificates." Where the certificate comes from is covered under [Signing](#signing) below.
 - **Versioning.** `MARKETING_VERSION` lives in the Xcode project; the build number is a `YYYYMMDDHHMM` timestamp injected at archive time, so it always increases and never has to be bumped by hand.
-- **Xcode.** TestFlight builds use the newest Xcode 26 on a `macos-26` runner, because App Store Connect only accepts builds made with a current SDK. `ci.yml` still pins the older Xcode it was written against.
+- **Xcode.** TestFlight builds use the newest Xcode 26 on a `macos-26` runner, because App Store Connect only accepts builds made with a current SDK. `ci.yml` uses the same runner and Xcode, and tests on the newest iPhone simulator it finds, so nothing in it names a version GitHub can retire.
 - **Encryption compliance.** `Info.plist` sets `ITSAppUsesNonExemptEncryption` to false — the app only talks HTTPS, which is exempt — so a build is ready for testers as soon as App Store Connect finishes processing it, instead of waiting in "Missing Compliance" for someone to answer the export question by hand.
 - **Concurrency.** Everything that touches the account's certificates shares one `apple-signing` group and never cancels, so two merges in quick succession both ship, one after the other, and no two runs mint or revoke at the same time.
 - **Doc-only changes.** A push that only touches `*.md` under `PSPClassifieds/`, or anything under `server/`, does not ship a build.
+
+## TestFlight testers
+
+The beta is open to people outside the App Store Connect team as **external testers**. They sign up at [danbut.com/psp](https://danbut.com/psp/), whose source lives in `src/psp/` of the [danbut.com repo](https://github.com/dabutvin/danbut.com). Each signup is a Netlify Form submission, which Netlify emails on. Letting someone in means adding their email to the external TestFlight group, and TestFlight emails them the invite.
+
+```
+danbut.com/psp form ──► Netlify emails the signup ──► add them to the group ──► TestFlight emails the invite
+merge to main ──► testflight.yml uploads ──► distribute: Beta App Review ──► the group can install
+```
+
+External testers only see a build once it's in their group **and** has passed Beta App Review. `Tools/testflight.py` handles that over the App Store Connect API, with the same API key secrets as the build.
+
+### One-time setup
+
+1. Create the group and see what App Store Connect still needs, with the API key in your environment (see the top of `Tools/testflight.py`):
+   ```bash
+   PSPClassifieds/Tools/testflight.py setup
+   ```
+   This creates an external group called **Public Beta**, or uses the one already there, then lists any Test Information that's missing.
+2. In **App Store Connect → TestFlight → Test Information**, fill in what it flagged: beta app description, feedback email, the Beta App Review contact, and **sign-in information**. The app opens on a Park Slope Parents login, so the reviewer needs a working account. Without one, review rejects the build.
+3. Add the repository **variable** `TESTFLIGHT_EXTERNAL_GROUP` = `Public Beta` (Settings → Secrets and variables → Actions → Variables). From then on, `testflight.yml` sends every build it uploads from main to that group. A Linux job waits for processing, sets "What to Test" to the commit subject, submits the build for Beta App Review and adds it to the group. Delete the variable to stop.
+4. To send a build that's already uploaded, run the TestFlight workflow by hand with **Also send this build to the external TestFlight group** ticked. Or run `PSPClassifieds/Tools/testflight.py distribute --build <build number>`.
+
+The first build of each version (`MARKETING_VERSION`) gets a full Beta App Review, usually within a day. Later builds of the same version usually don't need a full review. Approved builds stay installable for 90 days.
+
+### Letting someone in
+
+When a signup email arrives, do either of these:
+
+```bash
+PSPClassifieds/Tools/testflight.py invite someone@example.com --name "Jane Doe"
+```
+
+- Or: **App Store Connect → TestFlight → Public Beta → Testers → + → Add New Testers**.
+
+`testflight.py testers` lists who's in the group and how far each has got (invited, accepted, installed). Submissions also stay in Netlify under **Forms → psp-beta**.
+
+There is deliberately no "invite" workflow in Actions. This repository is public, so its Actions logs are too, and testers' email addresses should stay off GitHub.
 
 ## Required Secrets
 
@@ -152,7 +191,9 @@ Set these in GitHub repo settings → Secrets and variables → Actions.
 | `APPLE_DISTRIBUTION_CERT_PASSWORD` | Optional. Password protecting that `.p12` | Same |
 | `APPLE_PROVISIONING_PROFILE` | Optional. App Store profile for `com.psp.classifieds`, base64 | Same |
 
-The API key needs the **App Manager** role (or Admin): it uploads builds, and by default also creates and revokes certificates. The App Store Connect app record must exist with bundle ID `com.psp.classifieds` before the first TestFlight upload.
+The API key needs the **App Manager** role (or Admin): it uploads builds, manages the TestFlight groups and testers, and by default also creates and revokes certificates.
+
+One repository **variable** (not a secret), `TESTFLIGHT_EXTERNAL_GROUP`, turns on sending builds to external testers. See [TestFlight testers](#testflight-testers). The App Store Connect app record must exist with bundle ID `com.psp.classifieds` before the first TestFlight upload.
 
 ## Signing
 
