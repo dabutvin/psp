@@ -16,24 +16,15 @@
   <!-- Background -->
   <rect width="1024" height="1024" rx="224" fill="url(#bgGradient)"/>
   
-  <!-- Price Tag Shape -->
-  <g filter="url(#shadow)" transform="translate(512, 512) rotate(-45) translate(-512, -512)">
-    <path d="M280 340 
-             L280 684 
-             Q280 724 320 724 
-             L620 724
-             L744 600
-             L744 340
-             Q744 300 704 300
-             L320 300
-             Q280 300 280 340 Z" 
-          fill="url(#tagGradient)"/>
-    
+  <!-- Price Tag: a rounded square turned 45°, hanging from a hole at its top corner -->
+  <g filter="url(#shadow)" transform="rotate(45 512 512)">
+    <rect x="292" y="292" width="440" height="440" rx="44" fill="url(#tagGradient)"/>
+
     <!-- Tag hole -->
-    <circle cx="380" cy="400" r="45" fill="url(#bgGradient)"/>
-    <circle cx="380" cy="400" r="25" fill="#FFFFFF" opacity="0.3"/>
+    <circle cx="382" cy="382" r="38" fill="url(#bgGradient)"/>
+    <circle cx="382" cy="382" r="20" fill="#FFFFFF" opacity="0.3"/>
   </g>
-  
+
   <!-- PSP Letters -->
   <g transform="translate(512, 540)">
     <text x="0" y="0" 
